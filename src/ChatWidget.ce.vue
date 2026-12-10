@@ -34,7 +34,16 @@
       <template v-else>
         <div ref="logRef" class="log" aria-live="polite">
           <div v-for="(m, i) in transcript" :key="i" class="msg" :class="m.role">
-            <div class="msg-body">{{ m.text }}</div>
+            <div class="msg-body">
+              <!-- B2: URLs https del bot clicables; nunca v-html -->
+              <template v-for="(seg, j) in (m.role === 'bot' ? segments(m.text) : [{ text: m.text }])" :key="j">
+                <a v-if="seg.url" :href="seg.url" target="_blank" rel="noopener noreferrer">{{ seg.text }}</a>
+                <template v-else>{{ seg.text }}</template>
+              </template>
+              <div v-if="m.links && m.links.length" class="links">
+                <a v-for="(l, k) in m.links" :key="k" class="link-btn" :href="l.url" target="_blank" rel="noopener noreferrer">{{ l.label }} ↗</a>
+              </div>
+            </div>
           </div>
           <div v-if="busy" class="msg bot typing"><div class="msg-body">{{ T.typing }}</div></div>
           <div v-if="notice" class="notice">{{ notice }}</div>
@@ -113,7 +122,24 @@ const client = createClient({
 const open = ref(mode !== 'bubble' || !!o.openOnLoad)
 const conversationId = ref(null)
 const botName = ref('')
-const transcript = ref([])           // { role: 'bot' | 'user', text, sensitive? }
+const transcript = ref([])           // { role: 'bot' | 'user', text, links?, sensitive? }
+
+// Parte un texto en trozos y URLs https (sin la puntuacion final que suele pegarse).
+const URL_RE = /https:\/\/[^\s<>"']+/g
+function segments(text) {
+  const out = []
+  let last = 0
+  for (const m of (text || '').matchAll(URL_RE)) {
+    let url = m[0]
+    const trail = url.match(/[.,;:!?)\]]+$/)
+    if (trail) url = url.slice(0, -trail[0].length)
+    if (m.index > last) out.push({ text: text.slice(last, m.index) })
+    out.push({ text: url, url })
+    last = m.index + url.length
+  }
+  if (last < (text || '').length) out.push({ text: text.slice(last) })
+  return out
+}
 const prompt = ref(null)
 const ended = ref(false)
 const busy = ref(false)
@@ -172,7 +198,11 @@ function clearStorage() {
 function apply(res) {
   conversationId.value = res.conversationId
   if (res.botName) botName.value = res.botName
-  for (const m of res.messages || []) transcript.value.push({ role: 'bot', text: m.text })
+  for (const m of res.messages || []) {
+    // El servidor ya solo manda https; se vuelve a filtrar por si acaso.
+    const links = (m.links || []).filter(l => typeof l.url === 'string' && l.url.startsWith('https://'))
+    transcript.value.push(links.length ? { role: 'bot', text: m.text, links } : { role: 'bot', text: m.text })
+  }
   prompt.value = res.prompt || { type: 'none' }
   if (res.ended) finish(res.endReason)
   else save()
@@ -414,6 +444,9 @@ input { font: inherit; }
 .msg.bot .msg-body { background: var(--kc-bot); border-bottom-left-radius: 4px; }
 .msg.user .msg-body { background: var(--kc-user); color: #fff; border-bottom-right-radius: 4px; }
 .msg.typing .msg-body { color: var(--kc-muted); font-style: italic; }
+.msg.bot .msg-body a { color: var(--kc-accent, #d4922a); text-decoration: underline; word-break: break-all; }
+.links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.msg.bot .msg-body a.link-btn { display: inline-block; padding: 5px 10px; border: 1px solid currentColor; border-radius: 999px; text-decoration: none; font-size: 0.92em; word-break: normal; }
 
 .notice { text-align: center; font-size: 12px; color: var(--kc-muted); padding: 4px 0; }
 .error { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: #b23b3b; background: #fbeaea; padding: 8px 12px; border-radius: 8px; }
