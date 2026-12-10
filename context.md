@@ -54,6 +54,13 @@ contra `korus_chat` real), `dev/deploy-local.sh`.
 - Pendiente del plan: B4 cambia el historial a "desde el servidor" (deja de usar `sessionStorage`
   para la transcripción), estados con agente y reconexión; B6 adjuntos.
 
+## B3 — id de dispositivo (2026-12-10, rama `feature/b3-dispositivo`)
+
+- `deviceId(siteKey)` en `api.js`: UUID aleatorio en `localStorage` (`korus_device_<siteKey>`), enviado
+  como `X-Korus-Device` en cada llamada (no en preview). El servidor lo guarda como HMAC y solo lo usa
+  para agrupar sesiones de uso de 24 h de una persona anónima. Sin almacenamiento, no se manda.
+- Se publica como **`v1.2.0`** (tag después del merge; korus_chat sube `WIDGET_REF`).
+
 ## Decisiones (append-only, con el porqué)
 
 - **2026-09-15 — Un origen no registrado se detecta con una sonda a `/health`
