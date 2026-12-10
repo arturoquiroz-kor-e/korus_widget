@@ -10,14 +10,36 @@ export class GatewayError extends Error {
   }
 }
 
+// B3: id aleatorio por navegador y site key, para que el servidor agrupe las
+// conversaciones de la misma persona anónima en una sesión de uso (24 h). No
+// identifica a nadie: es un UUID que el servidor guarda como HMAC. Sin
+// almacenamiento (navegación privada estricta) no se manda y cada conversación
+// cuenta como su propia sesión.
+export function deviceId(siteKey) {
+  try {
+    const key = `korus_device_${siteKey}`
+    let id = window.localStorage.getItem(key)
+    if (!id || !/^[A-Za-z0-9-]{8,100}$/.test(id)) {
+      id = crypto.randomUUID()
+      window.localStorage.setItem(key, id)
+    }
+    return id
+  } catch {
+    return null
+  }
+}
+
 export function createClient({ baseUrl, siteKey, previewToken, getToken }) {
   const base = baseUrl.replace(/\/$/, '')
+  // Los previews del panel no cuentan como uso: no llevan dispositivo
+  const device = previewToken ? null : deviceId(siteKey)
 
   async function headers() {
     const h = { 'Content-Type': 'application/json' }
     // Preview y site key son excluyentes: el token de preview reemplaza a la key
     if (previewToken) h['X-Preview-Token'] = previewToken
     else h['X-Site-Key'] = siteKey
+    if (device) h['X-Korus-Device'] = device
     // La identidad del usuario final se pide en CADA turno (el motor no la
     // guarda); el anfitrión puede renovarla sin recargar.
     if (getToken) {
