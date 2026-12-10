@@ -45,6 +45,15 @@ contra `korus_chat` real), `dev/deploy-local.sh`.
   llena su contenedor.
 - Tamaño: 33 KB gzip (tope 60).
 
+## B2 — links (2026-12-10, rama `feature/b2-links`)
+
+- `messages[].links` del gateway (`[{label, url}]`, solo https) se pintan como botones bajo el
+  mensaje; las URLs `https://` dentro del texto del bot se vuelven clicables (`segments()`,
+  sin `v-html`, `rel="noopener noreferrer"`, sin la puntuación final).
+- Se publica como **`v1.1.0`**: tag sobre `main` después del merge; korus_chat sube `WIDGET_REF`.
+- Pendiente del plan: B4 cambia el historial a "desde el servidor" (deja de usar `sessionStorage`
+  para la transcripción), estados con agente y reconexión; B6 adjuntos.
+
 ## Decisiones (append-only, con el porqué)
 
 - **2026-09-15 — Un origen no registrado se detecta con una sonda a `/health`
