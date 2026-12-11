@@ -37,6 +37,7 @@ export const TEXTS = {
   withAgentNamed: name => `Te atiende ${name}`,
   resolved: 'El agente cerró la conversación. Si escribes, se reabre.',
   reconnecting: 'Reconectando…',
+  delivery: { sending: 'Enviando…', delivered: 'Entregado', failed: 'No entregado' },
   typing: 'Escribiendo…',
   previewLabel: 'Vista previa',
   errorTitle: 'Chat no disponible'

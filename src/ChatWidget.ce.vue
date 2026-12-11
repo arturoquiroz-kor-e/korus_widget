@@ -44,6 +44,7 @@
                 <a v-if="seg.url" :href="seg.url" target="_blank" rel="noopener noreferrer">{{ seg.text }}</a>
                 <template v-else>{{ seg.text }}</template>
               </template>
+              <div v-if="m.role === 'user' && m.status" class="delivery" :class="m.status">{{ T.delivery[m.status] }}</div>
               <div v-if="m.links && m.links.length" class="links">
                 <a v-for="(l, k) in m.links" :key="k" class="link-btn" :href="l.url" target="_blank" rel="noopener noreferrer">{{ l.label }} ↗</a>
               </div>
@@ -247,6 +248,8 @@ const liveBanner = computed(() => {
 function toEntry(e) {
   const links = (e.links || []).filter(l => typeof l.url === 'string' && l.url.startsWith('https://'))
   const m = { role: e.role || 'bot', text: e.text }
+  if (typeof e.seq === 'number') m.seq = e.seq
+  if (e.status) m.status = e.status
   if (links.length) m.links = links
   return m
 }
@@ -268,7 +271,11 @@ function syncLive() {
         if (st.agentName) agentName.value = st.agentName
         if (st.mode && st.mode !== convMode.value) setMode(st.mode)
       },
-      onStatus: st => { liveStatus.value = st }
+      onStatus: st => { liveStatus.value = st },
+      onDelivery: d => {
+        const m = transcript.value.find(x => x.seq === d.seq && x.role === 'user')
+        if (m) m.status = d.status
+      }
     })
   } else if (!want && closeLive) {
     closeLive()
@@ -407,7 +414,27 @@ function sendText() {
   const value = textValue.value.trim()
   if (!value) return
   textValue.value = ''
-  sendTurn({ type: 'text', value }, value, true)
+  // Con un agente es conversación libre: no se enmascara y se sigue su entrega
+  if (LIVE_MODES.has(convMode.value)) sendAgentText(value)
+  else sendTurn({ type: 'text', value }, value, true)
+}
+
+async function sendAgentText(value) {
+  if (busy.value || ended.value) return
+  const turnId = crypto.randomUUID()
+  transcript.value.push({ role: 'user', text: value, status: 'sending' })
+  // El proxy reactivo (no el objeto crudo): mutarlo actualiza la vista
+  const echo = transcript.value[transcript.value.length - 1]
+  scrollToEnd()
+  pending.value = { turnId, input: { type: 'text', value }, echo: null }
+  const res = await run(() => client.turn(conversationId.value, turnId, { type: 'text', value }))
+  if (res) {
+    // El seq del mensaje es el último del turno: con él llegan los avisos de entrega
+    if (typeof res.lastSeq === 'number') echo.seq = res.lastSeq
+    apply(res)
+  } else {
+    echo.status = 'failed'
+  }
 }
 
 async function retry() {
@@ -556,6 +583,8 @@ input { font: inherit; }
 .live-banner.agent { color: #1a7f37; }
 .live-banner.reconnecting { color: #9a6700; }
 .msg.agent .msg-body { border-left: 3px solid var(--kc-accent); }
+.delivery { font-size: 10px; opacity: 0.8; margin-top: 3px; text-align: right; }
+.delivery.failed { color: #ffd2d2; font-weight: 600; }
 .notice { text-align: center; font-size: 12px; color: var(--kc-muted); padding: 4px 0; }
 .error { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: #b23b3b; background: #fbeaea; padding: 8px 12px; border-radius: 8px; }
 

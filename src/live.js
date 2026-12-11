@@ -6,7 +6,7 @@
 // no se pierde ni se duplica nada. Tras 3 fallos seguidos del stream se pasa a
 // long polling, que hace lo mismo con peticiones de hasta 25 s.
 
-export function openLive({ client, conversationId, getLastSeq, onMessage, onState, onStatus }) {
+export function openLive({ client, conversationId, getLastSeq, onMessage, onState, onStatus, onDelivery }) {
   let closed = false
   let failures = 0
   let polling = false
@@ -50,6 +50,7 @@ export function openLive({ client, conversationId, getLastSeq, onMessage, onStat
         let payload
         try { payload = JSON.parse(data) } catch { continue }
         if (event === 'state') onState(payload)
+        else if (event === 'delivery') onDelivery && onDelivery(payload)
         else deliver(payload)
       }
     }
@@ -64,7 +65,8 @@ export function openLive({ client, conversationId, getLastSeq, onMessage, onStat
     onStatus('live')
     const body = await res.json()
     for (const e of body.events || []) deliver(e)
-    if (body.mode) onState({ mode: body.mode })
+    if (onDelivery) for (const [seq, status] of Object.entries(body.deliveries || {})) onDelivery({ seq: Number(seq), status })
+    if (body.mode) onState({ mode: body.mode, agentName: body.agentName })
   }
 
   ;(async () => {
