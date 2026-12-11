@@ -82,6 +82,14 @@ contra `korus_chat` real), `dev/deploy-local.sh`.
   polling) lo pasan a "Entregado" / "No entregado". El historial restaurado trae `status`.
 - Se publica como **`v1.4.0`**.
 
+## B6 — archivos (2026-12-11, rama `feature/b6-archivos`)
+
+- `prompt.type === 'file'` → botón "Adjuntar archivo" (acepta según `accept`, tope `maxMb`); con agente, botón 📎
+  junto al texto. Sube con `client.upload` (multipart) y manda el comprobante como entrada `file`.
+- Adjuntos en el historial (`files`): imágenes como miniatura (pedidas con `client.fileBlob` → object URL; un
+  `<img>` no puede mandar los headers), lo demás como chip que descarga. Errores 415/413/503 con texto propio.
+- Se publica como **`v1.5.0`**.
+
 ## Decisiones (append-only, con el porqué)
 
 - **2026-09-15 — Un origen no registrado se detecta con una sonda a `/health`
