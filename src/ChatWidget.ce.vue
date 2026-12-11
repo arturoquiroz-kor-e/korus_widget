@@ -44,6 +44,12 @@
                 <a v-if="seg.url" :href="seg.url" target="_blank" rel="noopener noreferrer">{{ seg.text }}</a>
                 <template v-else>{{ seg.text }}</template>
               </template>
+              <div v-if="m.files && m.files.length" class="files">
+                <template v-for="f in m.files" :key="f.token || f.local">
+                  <img v-if="isImage(f) && fileUrl(f)" class="thumb" :src="fileUrl(f)" :alt="f.name" @click="openFile(f)" />
+                  <button v-else type="button" class="file-chip" @click="openFile(f)">📎 {{ f.name }}</button>
+                </template>
+              </div>
               <div v-if="m.role === 'user' && m.status" class="delivery" :class="m.status">{{ T.delivery[m.status] }}</div>
               <div v-if="m.links && m.links.length" class="links">
                 <a v-for="(l, k) in m.links" :key="k" class="link-btn" :href="l.url" target="_blank" rel="noopener noreferrer">{{ l.label }} ↗</a>
@@ -81,6 +87,12 @@
             </div>
           </template>
 
+          <!-- B6: archivo (captura del bot) -->
+          <div v-else-if="prompt?.type === 'file'" class="fileform">
+            <button type="button" class="primary wide" :disabled="busy" @click="pickFile">📎 {{ T.attach }}</button>
+            <div class="file-hint">{{ T.fileHint(prompt.accept, prompt.maxMb) }}</div>
+          </div>
+
           <!-- text -->
           <form v-else-if="prompt?.type === 'text'" class="textform" @submit.prevent="sendText">
             <input
@@ -92,8 +104,10 @@
               :disabled="busy"
               autocomplete="off"
             />
+            <button v-if="LIVE_MODES.has(convMode)" type="button" class="attach" :title="T.attach" :disabled="busy" @click="pickFile">📎</button>
             <button type="submit" class="primary" :disabled="busy || !textValue.trim()">{{ T.send }}</button>
           </form>
+          <input ref="fileRef" type="file" class="hidden-file" :accept="acceptAttr" @change="onFile" />
         </footer>
       </template>
     </section>
@@ -248,6 +262,7 @@ const liveBanner = computed(() => {
 function toEntry(e) {
   const links = (e.links || []).filter(l => typeof l.url === 'string' && l.url.startsWith('https://'))
   const m = { role: e.role || 'bot', text: e.text }
+  if (Array.isArray(e.files) && e.files.length) m.files = e.files
   if (typeof e.seq === 'number') m.seq = e.seq
   if (e.status) m.status = e.status
   if (links.length) m.links = links
@@ -419,6 +434,74 @@ function sendText() {
   else sendTurn({ type: 'text', value }, value, true)
 }
 
+// ---- archivos (B6) ----
+const fileRef = ref(null)
+const blobs = ref({})          // token -> object URL (para no pedirlo dos veces)
+const acceptAttr = computed(() => {
+  const acc = prompt.value?.type === 'file' ? (prompt.value.accept || []) : ['image', 'pdf']
+  return acc.map(a => a === 'pdf' ? 'application/pdf' : 'image/*').join(',')
+})
+const isImage = f => (f.mime || '').startsWith('image/')
+
+function pickFile() { fileRef.value?.click() }
+
+function fileUrl(f) {
+  if (f.local) return f.local
+  if (!blobs.value[f.token]) {
+    blobs.value[f.token] = ''
+    client.fileBlob(conversationId.value, f.token)
+      .then(b => { blobs.value[f.token] = URL.createObjectURL(b) })
+      .catch(() => { /* se queda como chip */ })
+  }
+  return blobs.value[f.token] || null
+}
+
+async function openFile(f) {
+  try {
+    const url = f.local || blobs.value[f.token] || URL.createObjectURL(await client.fileBlob(conversationId.value, f.token))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = f.name || 'archivo'
+    a.rel = 'noopener'
+    a.click()
+  } catch { error.value = 'not_found' }
+}
+
+async function onFile(ev) {
+  const file = ev.target.files?.[0]
+  ev.target.value = ''
+  if (!file || busy.value || ended.value) return
+  const max = (prompt.value?.type === 'file' ? prompt.value.maxMb : 10) || 10
+  if (file.size > max * 1024 * 1024) { error.value = 'file_too_large'; return }
+  const local = file.type.startsWith('image/') ? URL.createObjectURL(file) : null
+  const shown = { name: file.name, mime: file.type, local }
+  busy.value = true
+  error.value = null
+  let up
+  try {
+    up = await client.upload(conversationId.value, file)
+  } catch (e) {
+    busy.value = false
+    error.value = e instanceof GatewayError ? e.code : 'internal_error'
+    return
+  }
+  busy.value = false
+  if (LIVE_MODES.has(convMode.value)) {
+    transcript.value.push({ role: 'user', text: '', files: [shown], status: 'sending' })
+    const echo = transcript.value[transcript.value.length - 1]
+    scrollToEnd()
+    const res = await run(() => client.turn(conversationId.value, crypto.randomUUID(), { type: 'file', value: up.token }))
+    if (res) { if (typeof res.lastSeq === 'number') echo.seq = res.lastSeq; apply(res) } else echo.status = 'failed'
+  } else {
+    transcript.value.push({ role: 'user', text: up.name, files: [shown] })
+    scrollToEnd()
+    const res = await run(() => client.turn(conversationId.value, crypto.randomUUID(), { type: 'file', value: up.token }))
+    if (res) apply(res)
+  }
+}
+
+onBeforeUnmount(() => { for (const u of Object.values(blobs.value)) if (u) URL.revokeObjectURL(u) })
+
 async function sendAgentText(value) {
   if (busy.value || ended.value) return
   const turnId = crypto.randomUUID()
@@ -583,6 +666,13 @@ input { font: inherit; }
 .live-banner.agent { color: #1a7f37; }
 .live-banner.reconnecting { color: #9a6700; }
 .msg.agent .msg-body { border-left: 3px solid var(--kc-accent); }
+.files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.thumb { max-width: 180px; max-height: 180px; border-radius: 8px; cursor: pointer; display: block; }
+.file-chip { padding: 5px 10px; border-radius: 999px; border: 1px solid currentColor; background: transparent; color: inherit; cursor: pointer; font-size: 0.92em; }
+.hidden-file { display: none; }
+.attach { background: transparent; border: 1px solid var(--kc-border); border-radius: 8px; padding: 0 10px; cursor: pointer; }
+.fileform { display: flex; flex-direction: column; gap: 6px; }
+.file-hint { font-size: 11px; color: var(--kc-muted); text-align: center; }
 .delivery { font-size: 10px; opacity: 0.8; margin-top: 3px; text-align: right; }
 .delivery.failed { color: #ffd2d2; font-weight: 600; }
 .notice { text-align: center; font-size: 12px; color: var(--kc-muted); padding: 4px 0; }

@@ -2,6 +2,9 @@
 // es nuestro. Un código desconocido cae en el genérico.
 
 export const ERROR_TEXTS = {
+  unsupported_file: 'Ese tipo de archivo no se acepta. Usa una imagen o un PDF.',
+  file_too_large: 'El archivo es demasiado grande.',
+  file_storage_unavailable: 'No se pudo recibir el archivo en este momento. Intenta más tarde.',
   unauthorized: 'Este chat no está disponible en esta página.',
   forbidden_origin: 'Este chat no está disponible en esta página.',
   bot_not_published: 'El asistente todavía no está disponible.',
@@ -38,6 +41,8 @@ export const TEXTS = {
   resolved: 'El agente cerró la conversación. Si escribes, se reabre.',
   reconnecting: 'Reconectando…',
   delivery: { sending: 'Enviando…', delivered: 'Entregado', failed: 'No entregado' },
+  attach: 'Adjuntar archivo',
+  fileHint: (accept, maxMb) => `${(accept || ['image', 'pdf']).map(a => a === 'pdf' ? 'PDF' : 'imagen').join(' o ')}, hasta ${maxMb || 10} MB`,
   typing: 'Escribiendo…',
   previewLabel: 'Vista previa',
   errorTitle: 'Chat no disponible'

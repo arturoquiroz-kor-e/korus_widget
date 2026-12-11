@@ -95,6 +95,31 @@ export function createClient({ baseUrl, siteKey, previewToken, getToken }) {
     // B4: el canal en vivo (live.js) usa la misma base y los mismos headers
     base,
     headers,
+    // B6: subir un archivo (multipart; sin Content-Type: lo pone el navegador con el boundary)
+    upload: async (id, file) => {
+      const h = await headers()
+      delete h['Content-Type']
+      const form = new FormData()
+      form.append('file', file)
+      let res
+      try {
+        res = await fetch(`${base}/api/chat/conversations/${id}/files`, { method: 'POST', headers: h, body: form })
+      } catch {
+        throw new GatewayError('network', 0)
+      }
+      if (res.ok) return res.json()
+      let code = 'internal_error'
+      try { code = (await res.json()).error || code } catch { /* sin cuerpo */ }
+      throw new GatewayError(code, res.status)
+    },
+    // B6: un adjunto por su comprobante, como blob (un <img> no puede mandar los headers)
+    fileBlob: async (id, token) => {
+      const h = await headers()
+      delete h['Content-Type']
+      const res = await fetch(`${base}/api/chat/conversations/${id}/files/${token}`, { headers: h })
+      if (!res.ok) throw new GatewayError('not_found', res.status)
+      return res.blob()
+    },
     start: (context) => request('POST', '/api/chat/conversations', context ? { context } : {}),
     turn: (id, turnId, input) => request('POST', `/api/chat/conversations/${id}/turns`, { turnId, input }),
     get: (id) => request('GET', `/api/chat/conversations/${id}`),
