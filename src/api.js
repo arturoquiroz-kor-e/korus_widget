@@ -92,6 +92,9 @@ export function createClient({ baseUrl, siteKey, previewToken, getToken }) {
   }
 
   return {
+    // B4: el canal en vivo (live.js) usa la misma base y los mismos headers
+    base,
+    headers,
     start: (context) => request('POST', '/api/chat/conversations', context ? { context } : {}),
     turn: (id, turnId, input) => request('POST', `/api/chat/conversations/${id}/turns`, { turnId, input }),
     get: (id) => request('GET', `/api/chat/conversations/${id}`),

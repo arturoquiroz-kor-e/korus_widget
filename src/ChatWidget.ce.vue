@@ -10,6 +10,7 @@
       @click="toggle"
     >
       <span v-if="!open" class="bubble-icon">💬</span>
+      <span v-if="!open && unread" class="unread">{{ unread }}</span>
       <span v-else class="bubble-icon">✕</span>
     </button>
 
@@ -32,11 +33,14 @@
       </div>
 
       <template v-else>
+        <!-- B4: estado de la conversación cuando no es el bot -->
+        <div v-if="liveBanner" class="live-banner" :class="convMode">{{ liveBanner }}</div>
+        <div v-if="liveStatus === 'reconnecting'" class="live-banner reconnecting">{{ T.reconnecting }}</div>
         <div ref="logRef" class="log" aria-live="polite">
-          <div v-for="(m, i) in transcript" :key="i" class="msg" :class="m.role">
+          <div v-for="(m, i) in transcript" :key="i" class="msg" :class="m.role === 'agent' ? 'bot agent' : m.role">
             <div class="msg-body">
               <!-- B2: URLs https del bot clicables; nunca v-html -->
-              <template v-for="(seg, j) in (m.role === 'bot' ? segments(m.text) : [{ text: m.text }])" :key="j">
+              <template v-for="(seg, j) in (m.role !== 'user' ? segments(m.text) : [{ text: m.text }])" :key="j">
                 <a v-if="seg.url" :href="seg.url" target="_blank" rel="noopener noreferrer">{{ seg.text }}</a>
                 <template v-else>{{ seg.text }}</template>
               </template>
@@ -96,7 +100,8 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, nextTick, onMounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { openLive } from './live'
 import { createClient, GatewayError } from './api'
 import { ERROR_TEXTS, FATAL_ERRORS, RETRYABLE_ERRORS, TEXTS as T } from './texts'
 
@@ -165,25 +170,52 @@ function errorText(code) {
   return ERROR_TEXTS[code] || ERROR_TEXTS.internal_error
 }
 
-// ---- persistencia (sessionStorage, por site key; nunca en preview) ----
-const storageKey = preview ? null : `korus_chat:${o.siteKey}`
+// ---- persistencia (B4): solo el id de la conversación; el historial lo da el servidor ----
+// Identificado (hay token): localStorage + huella del `sub` del JWT; solo se
+// restaura si el token actual es de la misma persona (computadora compartida).
+// Anónimo: sessionStorage (muere con la pestaña). En preview, nada.
+const storageKey = preview ? null : `korus_conv:${o.siteKey}`
 
-function save() {
-  if (!storageKey) return
+async function currentToken() {
+  try { return o.getToken ? await o.getToken() : null } catch { return null }
+}
+
+// Huella del dueño del token: sha-256 del `sub` del JWT (o del token entero si no es JWT)
+async function ownerOf(token) {
+  if (!token) return null
+  let subject = token
   try {
-    sessionStorage.setItem(storageKey, JSON.stringify({
-      conversationId: conversationId.value,
-      botName: botName.value,
-      // Lo que el usuario escribió a mano no se persiste en claro
-      transcript: transcript.value.map(m => m.sensitive ? { ...m, text: '••••••' } : m)
-    }))
+    const part = token.split('.')[1]
+    const json = JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/')))
+    if (json && json.sub) subject = 'sub:' + json.sub
+  } catch { /* no es JWT */ }
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(subject))
+  return Array.from(new Uint8Array(digest)).slice(0, 16).map(b => b.toString(16).padStart(2, '0')).join('')
+}
+
+async function save() {
+  if (!storageKey || !conversationId.value) return
+  try {
+    const owner = await ownerOf(await currentToken())
+    const value = JSON.stringify({ conversationId: conversationId.value, botName: botName.value, owner })
+    if (owner) { localStorage.setItem(storageKey, value); sessionStorage.removeItem(storageKey) }
+    else { sessionStorage.setItem(storageKey, value); localStorage.removeItem(storageKey) }
   } catch { /* storage bloqueado: se vive sin restaurar */ }
 }
 
-function load() {
+async function load() {
   if (!storageKey) return null
   try {
-    return JSON.parse(sessionStorage.getItem(storageKey) || 'null')
+    const anon = JSON.parse(sessionStorage.getItem(storageKey) || 'null')
+    if (anon?.conversationId) return anon
+    const known = JSON.parse(localStorage.getItem(storageKey) || 'null')
+    if (!known?.conversationId) return null
+    // Otra persona en el mismo navegador: no se le muestra la conversación anterior
+    if (known.owner && known.owner !== await ownerOf(await currentToken())) {
+      localStorage.removeItem(storageKey)
+      return null
+    }
+    return known
   } catch {
     return null
   }
@@ -191,8 +223,67 @@ function load() {
 
 function clearStorage() {
   if (!storageKey) return
-  try { sessionStorage.removeItem(storageKey) } catch { /* idem */ }
+  try { sessionStorage.removeItem(storageKey); localStorage.removeItem(storageKey) } catch { /* idem */ }
 }
+
+// ---- tiempo real (B4) ----
+const LIVE_MODES = new Set(['connecting', 'agent', 'resolved'])
+const lastSeq = ref(0)
+const convMode = ref('bot')
+const agentName = ref('')
+const liveStatus = ref('')
+const unread = ref(0)
+let closeLive = null
+// Depuración local: forzar el canal aunque la conversación esté con el bot
+const liveDebug = (() => { try { return localStorage.getItem('korus_live_debug') === '1' } catch { return false } })()
+
+const liveBanner = computed(() => {
+  if (convMode.value === 'connecting') return T.connecting
+  if (convMode.value === 'agent') return agentName.value ? T.withAgentNamed(agentName.value) : T.withAgent
+  if (convMode.value === 'resolved') return T.resolved
+  return ''
+})
+
+function toEntry(e) {
+  const links = (e.links || []).filter(l => typeof l.url === 'string' && l.url.startsWith('https://'))
+  const m = { role: e.role || 'bot', text: e.text }
+  if (links.length) m.links = links
+  return m
+}
+
+function syncLive() {
+  const want = !preview && !ended.value && conversationId.value && (LIVE_MODES.has(convMode.value) || liveDebug)
+  if (want && !closeLive) {
+    closeLive = openLive({
+      client,
+      conversationId: conversationId.value,
+      getLastSeq: () => lastSeq.value,
+      onMessage: e => {
+        transcript.value.push(toEntry(e))
+        lastSeq.value = Math.max(lastSeq.value, e.seq || 0)
+        if (!open.value) unread.value++
+        scrollToEnd()
+      },
+      onState: st => {
+        if (st.agentName) agentName.value = st.agentName
+        if (st.mode && st.mode !== convMode.value) setMode(st.mode)
+      },
+      onStatus: st => { liveStatus.value = st }
+    })
+  } else if (!want && closeLive) {
+    closeLive()
+    closeLive = null
+    liveStatus.value = ''
+  }
+}
+
+function setMode(m) {
+  convMode.value = m
+  if (m === 'ended') finish('TERMINAL')
+  syncLive()
+}
+
+onBeforeUnmount(() => { if (closeLive) closeLive() })
 
 // ---- ciclo ----
 function apply(res) {
@@ -204,8 +295,13 @@ function apply(res) {
     transcript.value.push(links.length ? { role: 'bot', text: m.text, links } : { role: 'bot', text: m.text })
   }
   prompt.value = res.prompt || { type: 'none' }
+  if (typeof res.lastSeq === 'number') lastSeq.value = Math.max(lastSeq.value, res.lastSeq)
   if (res.ended) finish(res.endReason)
-  else save()
+  else {
+    save()
+    if (res.mode) convMode.value = res.mode
+    syncLive()
+  }
   scrollToEnd()
 }
 
@@ -214,6 +310,7 @@ function finish(reason) {
   prompt.value = { type: 'none' }
   notice.value = reason === 'IDLE' || reason === 'MAX_DURATION' ? T.expired : T.ended
   clearStorage()
+  syncLive()
   emit('ended', { conversationId: conversationId.value, reason })
 }
 
@@ -277,10 +374,11 @@ async function start() {
 async function restore(saved) {
   conversationId.value = saved.conversationId
   botName.value = saved.botName || ''
-  transcript.value = saved.transcript || []
+  transcript.value = []
   const res = await run(() => client.get(saved.conversationId))
   if (res) {
-    // GET nunca repite mensajes; el historial es el nuestro
+    // B4: el historial lo da el servidor (originales de vida corta), con su seq
+    transcript.value = (res.history || []).map(toEntry)
     apply(res)
     if (!res.ended) notice.value = T.restored
   }
@@ -328,6 +426,11 @@ async function endConversation() {
 
 function restart() {
   clearStorage()
+  if (closeLive) { closeLive(); closeLive = null }
+  lastSeq.value = 0
+  convMode.value = 'bot'
+  agentName.value = ''
+  liveStatus.value = ''
   conversationId.value = null
   transcript.value = []
   prompt.value = null
@@ -352,10 +455,10 @@ function scrollToEnd() {
   })
 }
 
-watch(open, v => { if (v) scrollToEnd() })
+watch(open, v => { if (v) { unread.value = 0; scrollToEnd() } })
 
-onMounted(() => {
-  const saved = load()
+onMounted(async () => {
+  const saved = await load()
   if (saved?.conversationId) restore(saved)
   else start()
 })
@@ -448,6 +551,11 @@ input { font: inherit; }
 .links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .msg.bot .msg-body a.link-btn { display: inline-block; padding: 5px 10px; border: 1px solid currentColor; border-radius: 999px; text-decoration: none; font-size: 0.92em; word-break: normal; }
 
+.unread { position: absolute; top: -4px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: #e5484d; color: #fff; font-size: 11px; line-height: 20px; font-weight: 700; }
+.live-banner { padding: 7px 12px; font-size: 12px; text-align: center; background: var(--kc-panel); border-bottom: 1px solid var(--kc-border); color: var(--kc-muted); }
+.live-banner.agent { color: #1a7f37; }
+.live-banner.reconnecting { color: #9a6700; }
+.msg.agent .msg-body { border-left: 3px solid var(--kc-accent); }
 .notice { text-align: center; font-size: 12px; color: var(--kc-muted); padding: 4px 0; }
 .error { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: #b23b3b; background: #fbeaea; padding: 8px 12px; border-radius: 8px; }
 
