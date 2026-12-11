@@ -61,6 +61,20 @@ contra `korus_chat` real), `dev/deploy-local.sh`.
   para agrupar sesiones de uso de 24 h de una persona anónima. Sin almacenamiento, no se manda.
 - Se publica como **`v1.2.0`** (tag después del merge; korus_chat sube `WIDGET_REF`).
 
+## B4 — tiempo real y restauración (2026-12-11, rama `feature/b4-tiempo-real`)
+
+- **El historial lo da el servidor**: ya no se guarda la transcripción en `sessionStorage`. Solo el id de
+  la conversación: identificado → `localStorage` con huella (sha-256) del `sub` del JWT, y se restaura
+  solo si el token actual es de la misma persona; anónimo → `sessionStorage`. Al restaurar,
+  `GET` devuelve `history` (originales con `seq`), `mode` y `lastSeq`.
+- `live.js`: SSE con `fetch` (mismos headers que los turnos), reconexión con `after = lastSeq`, respaldo
+  de long polling tras 3 fallos, reconexión inmediata al volver del segundo plano. Solo se abre fuera
+  del modo bot (`connecting`, `agent`, `resolved`); `localStorage.korus_live_debug = '1'` lo fuerza
+  para probar con `/dev/live` del chat en local.
+- Estados: banner de conectando / con agente ("Te atiende {nombre}") / resuelta, "Reconectando…",
+  contador de no leídos en la burbuja; los mensajes `agent` con borde del color de acento.
+- Se publica como **`v1.3.0`**.
+
 ## Decisiones (append-only, con el porqué)
 
 - **2026-09-15 — Un origen no registrado se detecta con una sonda a `/health`

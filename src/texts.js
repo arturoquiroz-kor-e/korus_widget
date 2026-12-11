@@ -32,6 +32,11 @@ export const TEXTS = {
   ended: 'La conversación terminó.',
   expired: 'La conversación expiró por inactividad.',
   restored: 'Conversación restaurada.',
+  connecting: 'Te estamos comunicando con un agente…',
+  withAgent: 'Estás hablando con un agente',
+  withAgentNamed: name => `Te atiende ${name}`,
+  resolved: 'El agente cerró la conversación. Si escribes, se reabre.',
+  reconnecting: 'Reconectando…',
   typing: 'Escribiendo…',
   previewLabel: 'Vista previa',
   errorTitle: 'Chat no disponible'
