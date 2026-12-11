@@ -75,6 +75,13 @@ contra `korus_chat` real), `dev/deploy-local.sh`.
   contador de no leídos en la burbuja; los mensajes `agent` con borde del color de acento.
 - Se publica como **`v1.3.0`**.
 
+## B5 — con agente (2026-12-11, rama `feature/b5-agente`)
+
+- En modo agente (`connecting`/`agent`/`resolved`) el campo de texto es conversación libre: no se enmascara,
+  se pinta con "Enviando…" y toma el `seq` del turno; los eventos `delivery` (o `deliveries` del long
+  polling) lo pasan a "Entregado" / "No entregado". El historial restaurado trae `status`.
+- Se publica como **`v1.4.0`**.
+
 ## Decisiones (append-only, con el porqué)
 
 - **2026-09-15 — Un origen no registrado se detecta con una sonda a `/health`
