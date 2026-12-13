@@ -80,10 +80,22 @@
                 @click="sendOption(o)"
               >{{ o.label }}</button>
             </div>
-            <div v-if="prompt.type === 'list' && prompt.page" class="pager">
+            <!-- Una sola pagina: sin paginador -->
+            <div v-if="prompt.type === 'list' && prompt.page && (prompt.page.hasPrev || prompt.page.hasNext)" class="pager">
               <button type="button" class="link" :disabled="busy || !prompt.page.hasPrev" @click="sendPage('prev')">‹ {{ T.prev }}</button>
               <span class="pager-info">{{ T.page(prompt.page.current, prompt.page.totalPages) }}</span>
               <button type="button" class="link" :disabled="busy || !prompt.page.hasNext" @click="sendPage('next')">{{ T.next }} ›</button>
+            </div>
+            <!-- Botones fijos del autor debajo de la lista ("Necesito otra cosa") -->
+            <div v-if="prompt.type === 'list' && prompt.options?.length" class="choices list-options">
+              <button
+                v-for="o in prompt.options"
+                :key="o.value"
+                type="button"
+                class="choice"
+                :disabled="busy"
+                @click="sendOption(o)"
+              >{{ o.label }}</button>
             </div>
           </template>
 
@@ -685,6 +697,7 @@ input { font: inherit; }
   font-size: 13px; background: #fff; text-align: left; transition: background 0.15s, color 0.15s;
 }
 .choice:hover:not(:disabled) { background: var(--kc-accent); color: #fff; }
+.list-options { margin-top: 8px; }
 .pager { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; font-size: 12px; color: var(--kc-muted); }
 .link { color: var(--kc-accent); font-size: 12px; padding: 4px 6px; border-radius: 6px; }
 .link:hover:not(:disabled) { text-decoration: underline; }
