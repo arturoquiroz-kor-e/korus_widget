@@ -113,6 +113,7 @@
               :type="inputType"
               :placeholder="prompt.placeholder || ''"
               :maxlength="prompt.maxLength || undefined"
+              :max="inputType === 'date' && prompt.notFuture ? today : undefined"
               :disabled="busy"
               autocomplete="off"
             />
@@ -186,6 +187,11 @@ const textRef = ref(null)
 const choices = computed(() => {
   if (!prompt.value) return []
   return prompt.value.type === 'list' ? prompt.value.items || [] : prompt.value.options || []
+})
+// Fecha local del usuario (YYYY-MM-DD): el calendario no deja elegir después de hoy.
+const today = computed(() => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 })
 const inputType = computed(() => {
   const t = prompt.value?.inputType
