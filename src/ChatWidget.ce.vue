@@ -195,7 +195,7 @@ const today = computed(() => {
 })
 const inputType = computed(() => {
   const t = prompt.value?.inputType
-  return ['text', 'number', 'email', 'tel', 'date'].includes(t) ? t : 'text'
+  return ['text', 'number', 'email', 'tel', 'date', 'time'].includes(t) ? t : 'text'
 })
 const canRetry = computed(() => !!pending.value && RETRYABLE_ERRORS.has(error.value))
 
