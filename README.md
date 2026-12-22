@@ -11,7 +11,7 @@ Contrato del gateway: `korus/docs/chat-widget-api.md`.
 
 ```html
 <!-- Embebido: se monta solo al cargar -->
-<script src="https://korus-chat.onrender.com/widget/v1/widget.js"
+<script src="https://chat.korus.kor-e.tools/widget/v1/widget.js"
         data-site-key="kor_site_..."
         data-token="miApp.getKorusToken"   <!-- opcional: función global que devuelve el token del usuario; se llama en cada turno -->
         data-mode="bubble"                 <!-- bubble (default) | page | inline -->
@@ -22,13 +22,13 @@ Contrato del gateway: `korus/docs/chat-widget-api.md`.
         async></script>
 ```
 `baseUrl` se deduce del `src` del script; `data-base-url` lo fuerza. La página
-hospedada `https://korus-chat.onrender.com/w/{siteKey}` usa este mismo script
+hospedada `https://chat.korus.kor-e.tools/w/{siteKey}` usa este mismo script
 con `data-mode="page"`.
 
 ```js
 // Montaje por API
 const el = KorusChat.mount(container /* o null = flotante */, {
-  baseUrl: 'https://korus-chat.onrender.com',
+  baseUrl: 'https://chat.korus.kor-e.tools',
   siteKey: 'kor_site_...',          // o previewToken (excluyentes)
   getToken: () => tokenDelUsuario,  // opcional; se llama en cada turno
   context: { pagina: '/inicio' },   // opcional; variables user.* no sensibles
